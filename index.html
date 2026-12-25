@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#14322a">
+<title>Expediente 047</title>
+<meta name="description" content="Escape room para jugar en grupo, cada equipo desde su dispositivo.">
+<link rel="icon" href="icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+<script src="lib/mqtt.js" defer></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header class="barra">
+  <span class="marca">Expediente 047</span>
+  <span id="reloj" role="timer" hidden></span>
+  <span class="mandos">
+    <span id="red" role="status"></span>
+    <button id="voz" type="button" class="plano"></button>
+  </span>
+</header>
+<p id="aviso" class="aviso" role="status" hidden></p>
+<main id="vista"></main>
+<div id="nota" role="alert"></div>
+<noscript>Este juego necesita JavaScript.</noscript>
+</body>
+</html>
