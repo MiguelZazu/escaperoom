@@ -1,3 +1,4 @@
+import { urlRecurso } from './recursos.js';
 /** h('p.clase', {onclick}, 'texto', nodo...) — el texto siempre se pinta como texto, nunca como HTML. */
 export function h(tipo, atr, ...hijos) {
   const [t, ...clases] = tipo.split('.'), e = document.createElement(t || 'div');
@@ -14,10 +15,10 @@ export function h(tipo, atr, ...hijos) {
 }
 export const $ = id => document.getElementById(id);
 export const campo = (etiqueta, control, ayuda) => h('label.campo', h('span', etiqueta), control, ayuda && h('small', ayuda));
-/** Las figuras se muestran como imagen: así un SVG ajeno no puede ejecutar nada. */
-export function figura(svg) {
-  if (!svg) return null;
-  let s = svg.replaceAll('currentColor', '#1d2a26');
-  if (!s.includes('xmlns=')) s = s.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
-  return h('img.figura', { src: 'data:image/svg+xml,' + encodeURIComponent(s), alt: 'Figura de la prueba' });
+/** Las imágenes van siempre en <img>: así un archivo ajeno no puede ejecutar nada. */
+export function imagen(ref, alt = 'Imagen de la prueba') {
+  if (!ref) return null;
+  const e = h('img.figura', { alt });
+  urlRecurso(ref).then(u => e.src = u).catch(x => e.replaceWith(h('p.vacio', x.message)));
+  return e;
 }

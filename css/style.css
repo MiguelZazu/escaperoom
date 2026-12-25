@@ -123,6 +123,7 @@ dialog::backdrop { background: #081813cc; }
 @media (max-width: 560px) {
   .marca { font-size: .95rem; } .barra { padding: 6px 12px; gap: 8px; } #reloj { font-size: 1.6rem; }
   #red { font-size: 0; }
+  [data-pantalla=juego] .marca { display: none; } [data-pantalla=juego] .barra { grid-template-columns: auto 1fr; } [data-pantalla=juego] .mandos { grid-column: 2; }
   main { padding: 14px 12px 40px; } .hoja { padding: 18px 16px; }
   .comparecencia { grid-template-columns: 96px 1fr; gap: 14px; padding: 18px 16px 0; }
   .qr { margin: 0 auto; }

@@ -1,0 +1,52 @@
+[data-pantalla=editor] main { max-width: 1080px; }
+[data-pantalla=editor] .barra { grid-template-columns: minmax(0, 1fr) auto; }
+[data-pantalla=editor] .mandos { grid-column: 2; }
+.marca { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#estado { color: #b9c9c2; }
+.barra button:not(.plano) { min-height: 40px; padding: 6px 16px; }
+
+.cabecera { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+.cabecera h1 { margin: 0; }
+.biblioteca { display: grid; gap: 12px; }
+.obra { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 24px; align-items: center; margin: 0; }
+.obra h2 { margin: 0; font-size: 1.35rem; overflow-wrap: anywhere; }
+.obra p { margin: 2px 0 0; color: var(--gris); }
+.obra .estado-borrador { color: #8a4b00; font-weight: 600; }
+.cuenta { margin-top: 28px; text-align: center; }
+
+.secciones { display: flex; gap: 4px; margin-bottom: 0; overflow-x: auto; }
+.secciones button { border: 0; border-radius: 6px 6px 0 0; background: var(--pino2); color: var(--papel); }
+.secciones button[aria-selected=true] { background: var(--papel); color: var(--tinta); }
+.panel { border-radius: 0 4px 4px 4px; padding: 28px; }
+.panel .campo, .panel .bloque { max-width: 720px; }
+.bloque { margin-bottom: 26px; }
+.bloque .campo { margin-bottom: 8px; }
+
+.taller { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 32px; align-items: start; }
+.indice { list-style: none; margin: 0 0 12px; padding: 0; }
+.indice button { display: flex; gap: 10px; width: 100%; padding: 9px 12px; border: 0; background: none; text-align: left; font-weight: 400; }
+.indice button:hover { background: #e6ece8; }
+.indice button[aria-current=true] { background: var(--cartulina); font-weight: 600; }
+.indice span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orden { justify-content: space-between; margin-bottom: 18px; }
+.orden h2 { margin: 0; }
+.orden button { padding: 6px 12px; min-height: 40px; }
+
+.pistas { max-width: 720px; margin: 0 0 22px; padding: 0; border: 0; } .pistas input { margin-bottom: 8px; }
+
+.audio { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.audio button, .chico { min-height: 38px; padding: 5px 13px; font-size: .92rem; }
+.audio audio { height: 38px; max-width: 100%; }
+.grabando { background: var(--rojo) !important; border-color: var(--rojo) !important; color: #fff !important; }
+.panel .figura { margin: 0 0 10px; max-height: 300px; width: auto; max-width: 100%; border: 1px solid var(--linea); }
+input[type=range] { padding: 0 !important; border: 0 !important; accent-color: var(--rojo); }
+.acceso { max-width: 520px; margin-inline: auto; }
+.acceso ol { padding-left: 1.3em; } .acceso li { margin-bottom: 6px; }
+dialog.ancho { max-width: 560px; }
+
+@media (max-width: 760px) {
+  .taller { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .indice { display: flex; overflow-x: auto; gap: 4px; } .indice button { width: auto; } .indice span:last-child { display: none; }
+  .obra { grid-template-columns: minmax(0, 1fr); } .panel { padding: 18px 14px; }
+  .secciones button { padding: 8px 14px; } #estado { display: none; }
+}

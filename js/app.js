@@ -1,9 +1,10 @@
 import * as J from './juego.js';
 import { norm } from './cripto.js';
 import { abrirCanal, ahora, sincronizarReloj } from './red.js';
-import { abrirPrueba, cargarCaso, casosPropios, casosPublicados } from './casos.js';
-import { h, $, campo, figura } from './dom.js';
-import { leer, callar, alternarVoz, vozActiva, hayVoz } from './voz.js';
+import { abrirPrueba, cargarCaso, casosPublicados, sellarCaso } from './casos.js';
+import { local } from './recursos.js';
+import { h, $, campo, imagen } from './dom.js';
+import { leer, preparar, repetir, callar, alternarVoz, vozActiva, configurarVoz } from './voz.js';
 
 const AVATARES = ['🕵️', '🦉', '🐺', '🦊', '🐙', '🦅'];
 const PARTIDA = 'ea.partida';
@@ -30,8 +31,9 @@ const hacer = f => async ev => {
   finally { ocupado = false; document.body.classList.remove('ocupado'); }
 };
 function guardar() {
+  if (P.fuente) return; // probando un borrador
   const { codigo, sala, yo, jugadores, respuestas, caso, anfitrion } = P;
-  const s = JSON.stringify({ codigo, sala, yo, jugadores, respuestas, anfitrion, caso: sala.propio ? caso : null, premio });
+  const s = JSON.stringify({ codigo, sala, yo, jugadores, respuestas, anfitrion, caso, premio });
   try { sessionStorage[PARTIDA] = s; localStorage[PARTIDA] = s; } catch { /* sin almacenamiento */ }
 }
 const guardada = donde => { try { return JSON.parse(donde[PARTIDA] || 'null'); } catch { return null; } };
@@ -51,7 +53,6 @@ async function conectar(partida) {
     alRecibir(k, v) {
       if (P !== esta) return;
       if (k === 'sala') { if (v && !P.anfitrion) P.sala = v; }
-      else if (k === 'caso') { if (!P.anfitrion) P.caso = v; }
       else if (k.startsWith('j/')) { const id = k.slice(2); if (v && v.id === id) P.jugadores[id] = v; else delete P.jugadores[id]; }
       if (P.lista) { guardar(); pintar(); }
     }
@@ -61,14 +62,13 @@ async function hasta(cond, ms) { for (const t = Date.now(); Date.now() - t < ms;
 async function abandonar() { const c = P?.canal; P = null; premio = ''; callar(); await c?.cerrar(); }
 
 async function crear(d) {
-  const propio = casosPropios()[d.caso]?.caso, caso = propio || await cargarCaso(d.caso);
+  const caso = await cargarCaso(d.caso);
   const yo = d.moderar ? null : J.nuevoJugador(d.nombre, d.avatar);
   await conectar({
     codigo: J.nuevoCodigo(), anfitrion: true, yo, caso,
-    sala: { inicio: 0, minutos: d.minutos, pen: d.pen, caso: d.caso, propio: !!propio, titulo: caso.titulo, pruebas: caso.pruebas, historia: caso.historia, alerta: caso.alerta, reglas: caso.reglas, extra: {}, fuera: [], aviso: '', cerrada: 0 }
+    sala: { inicio: 0, minutos: d.minutos, pen: d.pen, caso: d.caso, voz: caso.voz, audios: caso.audios, titulo: caso.titulo, pruebas: caso.pruebas, historia: caso.historia, alerta: caso.alerta, reglas: caso.reglas, extra: {}, fuera: [], aviso: '', cerrada: 0 }
   });
   P.lista = true;
-  if (propio) await P.canal.publicar('caso', caso);
   await cambiarSala({});
   if (yo) await cambiarYo(yo);
 }
@@ -93,11 +93,22 @@ async function continuar(g) {
   premio = g.premio || '';
   await conectar({ ...g });
   P.lista = true;
-  if (P.anfitrion) { P.canal.publicar('sala', P.sala); if (P.caso) P.canal.publicar('caso', P.caso); }
+  if (P.anfitrion) P.canal.publicar('sala', P.sala);
   if (P.yo) P.canal.publicar('j/' + P.yo.id, P.yo);
   pintado = ''; pintar();
 }
+/** Juega el borrador que ha dejado el editor, sin sala ni red, desde la prueba n. */
+async function probar(n) {
+  const fuente = (await local.sacar('probar', 'actual'))?.fuente;
+  if (!fuente) throw new Error('No hay ningún borrador que probar.');
+  const caso = await sellarCaso(fuente, 'borrador', 1), yo = { ...J.nuevoJugador('Prueba', '🕵️'), n: Math.min(n, fuente.pruebas.length - 1) };
+  P = { codigo: 'BORRADOR', fuente, caso, yo, jugadores: { [yo.id]: yo }, pruebas: [], respuestas: fuente.pruebas.slice(0, yo.n).map(p => p.respuesta), lista: true, anfitrion: false,
+    canal: { publicar: async () => {}, cerrar: async () => {} },
+    sala: { inicio: ahora(), minutos: 60, pen: 3, titulo: caso.titulo, pruebas: caso.pruebas, historia: caso.historia, alerta: caso.alerta, reglas: caso.reglas, voz: caso.voz, audios: caso.audios, extra: {}, fuera: [], aviso: 'Estás probando un borrador. Solo lo ves tú.', cerrada: 0 } };
+  pintar();
+}
 async function salir() {
+  if (P.fuente) { callar(); location.href = 'editor.html'; return; }
   const enEspera = !P.sala.inicio;
   if (enEspera && P.yo) await P.canal.publicar('j/' + P.yo.id, null);
   if (enEspera || J.estado(P.sala, jugadores(), ahora()) !== 'juego') olvidar();
@@ -116,7 +127,7 @@ function estadoRed(n) {
   $('red').textContent = n === undefined ? '' : n ? 'Conectado' : 'Conectando…';
   $('red').className = n ? 'si' : '';
 }
-function botonVoz() { const b = $('voz'); b.hidden = !hayVoz; b.textContent = vozActiva() ? 'Voz: sí' : 'Voz: no'; }
+function botonVoz() { $('voz').textContent = vozActiva() ? 'Voz: sí' : 'Voz: no'; }
 const atril = () => { const d = h('div.atril', { 'aria-hidden': 'true' }); d.innerHTML = `<svg viewBox="40 5 125 125"><path d="M60 55h80l-12 70H72z" fill="#7a1f1a"/><rect x="52" y="46" width="96" height="12" fill="#e9c16b"/><path d="M100 46V26M100 26l-14-8" stroke="#dfe6e2" stroke-width="4" fill="none"/><circle cx="84" cy="17" r="7" fill="#dfe6e2"/><path d="M112 46q8-40 34-22l8 14q-18-14-24 8z" fill="#c0392b"/><circle cx="155" cy="39" r="6" fill="#fff"/><circle cx="100" cy="88" r="14" fill="#222"/><path d="M91 79l18 18M109 79L91 97" stroke="#e9c16b" stroke-width="4"/></svg>`; return d; };
 const comparecencia = (titulo, texto) => h('section.comparecencia', atril(), h('div', h('h1', titulo), h('p', texto)));
 const ficha = j => h('li', h('span.avatar', { 'aria-hidden': 'true' }, j.avatar), h('span', j.nombre, P.yo?.id === j.id && h('small', ' (tú)')));
@@ -132,7 +143,7 @@ const nombreDe = d => { const n = (d.nombre || '').trim(); if (!n) throw new Err
 
 /* ---------- portada ---------- */
 function portada(que) {
-  pintado = 'portada'; document.body.dataset.pantalla = 'portada'; estadoRed(); $('reloj').hidden = true; $('aviso').hidden = true;
+  pintado = 'portada'; document.body.dataset.pantalla = 'portada'; $('repetir').hidden = true; estadoRed(); $('reloj').hidden = true; $('aviso').hidden = true;
   const enlace = norm(new URLSearchParams(location.search).get('sala') || ''), g = guardada(localStorage);
   que ??= enlace ? 'unirse' : '';
   const reciente = g?.sala && !g.sala.cerrada && (!g.sala.inicio || ahora() < g.sala.inicio + g.sala.minutos * 60000);
@@ -144,7 +155,7 @@ function portada(que) {
         reciente && h('button.grande', { onclick: hacer(() => continuar(g)) }, h('b', 'Volver a tu partida'), h('span', 'Sala ' + g.codigo)),
         h('button.grande.principal', { onclick: () => portada('unirse') }, h('b', 'Unirse a una partida'), h('span', 'Tengo un código de sala')),
         h('button.grande', { onclick: () => portada('crear') }, h('b', 'Crear partida'), h('span', 'Invito yo a los demás'))),
-    h('p.pie', h('a', { href: 'editor.html' }, 'Editor de expedientes')));
+    h('p.pie', h('a', { href: 'editor.html' }, 'Editor de escape rooms')));
   $('vista').querySelector('input:not([type=radio])')?.focus();
 }
 function formUnirse(codigo) {
@@ -158,13 +169,12 @@ function formUnirse(codigo) {
 }
 function formCrear() {
   const lista = h('select', { name: 'caso' }), quien = h('div', identidad());
-  for (const [id, { caso }] of Object.entries(casosPropios())) lista.append(h('option', { value: id }, caso.titulo + ' (tuyo)'));
-  casosPublicados().then(l => lista.prepend(...l.map(c => h('option', { value: c.id }, c.titulo))) || (lista.selectedIndex = 0)).catch(e => nota(e.message));
+  casosPublicados().then(l => lista.append(...l.map(c => h('option', { value: c.id }, c.titulo)))).catch(e => nota(e.message));
   return h('form', { onsubmit: ev => hacer(async () => {
     const d = datos(ev.target);
-    if (!d.caso) throw new Error('Espera a que cargue la lista de expedientes.');
+    if (!d.caso) throw new Error('Espera a que cargue la lista de escape rooms.');
     await crear({ caso: d.caso, moderar: !!d.moderar, nombre: d.moderar ? '' : nombreDe(d), avatar: d.avatar, minutos: Math.min(600, Math.max(1, +d.minutos || 60)), pen: Math.min(15, Math.max(0, +d.pen || 0)) });
-  })(ev) }, h('h2', 'Crear partida'), campo('Expediente', lista),
+  })(ev) }, h('h2', 'Crear partida'), campo('Escape room', lista),
   h('div.dos', campo('Minutos de juego', h('input', { name: 'minutos', type: 'number', min: 1, max: 600, value: 60, required: true })),
     campo('Minutos que resta cada pista', h('input', { name: 'pen', type: 'number', min: 0, max: 15, value: 3, required: true }))),
   h('label.marca-si', h('input', { type: 'checkbox', name: 'moderar', onchange: ev => { quien.hidden = ev.target.checked; quien.querySelector('[name=nombre]').required = !ev.target.checked; } }), 'Solo organizo, no juego'),
@@ -174,6 +184,7 @@ function formCrear() {
 /* ---------- sala de espera ---------- */
 async function verEspera() {
   const { svgQR } = await import('./qr.js'), url = invitacion(P.codigo);
+  preparar([{ texto: P.sala.historia, audio: P.sala.audios?.historia }, { texto: P.sala.reglas }]);
   const compartir = async () => {
     if (navigator.share && matchMedia('(pointer: coarse)').matches) return navigator.share({ title: 'Expediente 047', url }).catch(() => {});
     await navigator.clipboard.writeText(url); nota('Enlace copiado. Pégalo en vuestro grupo.', true);
@@ -190,11 +201,11 @@ async function empezar() {
   if (!J.activos(P.sala, jugadores()).length) throw new Error('Todavía no ha entrado nadie.');
   await cambiarSala({ inicio: ahora() });
 }
-const pieSalir = t => h('p.pie', h('button.plano', { onclick: () => preguntar(P.sala.inicio && J.estado(P.sala, jugadores(), ahora()) === 'juego' ? '¿Salir de la partida? El reloj sigue corriendo, pero podrás volver desde la portada.' : '¿Salir de la sala?', 'Salir', salir) }, t));
+const pieSalir = t => h('p.pie', h('button.plano', { onclick: () => P.fuente ? salir() : preguntar(P.sala.inicio && J.estado(P.sala, jugadores(), ahora()) === 'juego' ? '¿Salir de la partida? El reloj sigue corriendo, pero podrás volver desde la portada.' : '¿Salir de la sala?', 'Salir', salir) }, t));
 
 /* ---------- juego ---------- */
 async function prepararPruebas() {
-  if (!P.caso) { if (P.sala.propio) { if (!await hasta(() => P?.caso, 10000)) throw new Error('No ha llegado el expediente. Recarga la página.'); } else P.caso = await cargarCaso(P.sala.caso); }
+  if (!P.caso) { P.caso = await cargarCaso(P.sala.caso); guardar(); }
   const { caso, respuestas, pruebas } = P;
   await Promise.all(Array.from({ length: P.yo.n + 1 }, async (_, i) => { pruebas[i] ??= await abrirPrueba(caso, i, respuestas[i - 1]); }));
 }
@@ -202,21 +213,22 @@ async function verPrueba() {
   await prepararPruebas();
   const n = P.yo.n, p = P.pruebas[n], entrada = h('input', { id: 'respuesta', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', required: true });
   const claveNotas = 'ea.notas.' + P.codigo;
-  leer([n ? '' : P.sala.alerta, p.intro, p.titulo + '.', p.enunciado].filter(Boolean).join('\n'));
+  leer([!n && { texto: P.sala.alerta, audio: P.sala.audios?.alerta }, { texto: p.intro, audio: p.audios?.intro }, { texto: p.titulo + '.' }, { texto: p.enunciado, audio: p.audios?.enunciado }].filter(Boolean));
   return [h('div.mesa', h('article.hoja.prueba',
     h('p.rotulo', `Prueba ${n + 1} de ${P.caso.pruebas}`), h('h1', p.titulo),
     !n && P.sala.alerta && h('details.declaracion', { open: true }, h('summary', 'Comunicado inicial'), h('p.texto', P.sala.alerta)),
-    p.intro && h('blockquote.texto', p.intro), h('p.texto.enunciado', p.enunciado), figura(p.figura),
-    h('form.respuesta', { onsubmit: hacer(comprobar) }, h('label', { for: 'respuesta' }, 'Respuesta'), h('div.fila', entrada, h('button.principal', 'Comprobar')), h('p', { id: 'fallo', role: 'status' }))),
+    p.intro && h('blockquote.texto', p.intro), p.enunciado && h('p.texto.enunciado', p.enunciado), imagen(p.imagen),
+    h('form.respuesta', { onsubmit: hacer(comprobar) }, h('label', { for: 'respuesta' }, 'Respuesta'), h('div.fila', entrada, h('button.principal', 'Comprobar')), h('p', { id: 'fallo', role: 'status' }),
+      P.fuente && h('button.plano', { type: 'button', onclick: () => { $('respuesta').value = P.fuente.pruebas[n].respuesta; } }, 'Poner la respuesta correcta'))),
   h('aside', h('section.hoja', h('h2', 'Pistas'), h('ol', { id: 'pistas' }), h('p', { id: 'peticion', role: 'status' }), h('button', { id: 'pedir', onclick: hacer(pedir) }, 'Pedir pista')),
     archivo(), h('details.hoja', h('summary', 'Mis notas'), h('textarea', { rows: 6, 'aria-label': 'Mis notas', value: leerLocal(claveNotas), oninput: e => { try { localStorage[claveNotas] = e.target.value; } catch { /* nada */ } } })),
-    P.anfitrion && organizar())), pieSalir('Salir de la partida')];
+    P.anfitrion && organizar())), pieSalir(P.fuente ? 'Volver al editor' : 'Salir de la partida')];
 }
 const leerLocal = k => { try { return localStorage[k] || ''; } catch { return ''; } };
 function archivo() {
   const hechas = P.pruebas.slice(0, P.yo.n);
   return h('details.hoja', h('summary', `Archivo (${hechas.length})`), hechas.length ? hechas.map((p, i) => h('details', h('summary', `${i + 1}. ${p.titulo}`),
-    p.intro && h('blockquote.texto', p.intro), h('p.texto', p.enunciado), figura(p.figura), h('p', 'Vuestra respuesta: ', h('b', P.respuestas[i])),
+    p.intro && h('blockquote.texto', p.intro), h('p.texto', p.enunciado), imagen(p.imagen), h('p', 'Vuestra respuesta: ', h('b', P.respuestas[i])),
     P.pruebas[i + 1]?.documento && h('p.documento.texto', P.pruebas[i + 1].documento))) : h('p', 'Aquí quedarán las pruebas resueltas y los documentos que consigáis.'));
 }
 async function comprobar() {
@@ -238,7 +250,7 @@ async function pedir() {
   await cambiarYo(r.yo); latido();
 }
 function verPremio() {
-  leer('Resuelto. ' + premio);
+  leer([{ texto: 'Resuelto.' }, { texto: premio, audio: P.pruebas[P.yo.n]?.audioDocumento }]);
   return h('section.hoja.premio', h('p.sello', 'Resuelto'), h('h1', 'Habéis conseguido este documento'), h('p.documento.texto', premio),
     P.yo.fin ? null : h('p', 'Lo tendréis siempre a mano en el archivo.'),
     h('button.principal', { onclick: () => { premio = ''; guardar(); pintar(); } }, 'Continuar'));
@@ -266,14 +278,14 @@ function pintarControl() {
 /* ---------- final ---------- */
 async function verFinal(e) {
   const g = J.ganador(P.sala, jugadores()), mio = g && g.id === P.yo?.id;
-  let final = '';
-  if (P.yo?.fin) { await prepararPruebas(); final = P.pruebas[P.yo.n].final; }
+  let final = '', audio;
+  if (P.yo?.fin) { await prepararPruebas(); ({ final, audioFinal: audio } = P.pruebas[P.yo.n]); }
   const [t, x] = e === 'victoria' ? [mio ? 'Lo habéis conseguido' : `${g.nombre} ha ganado`, `Navidad a salvo con ${J.reloj(J.limite(P.sala, jugadores()) - g.fin)} en el reloj.`]
     : e === 'derrota' ? ['Decreto firmado', 'Se acabó el tiempo. La Navidad queda cancelada.'] : ['Partida cerrada', 'Quien organiza ha dado la partida por terminada.'];
-  leer([t + '.', final || x].join(' '));
+  leer([{ texto: t + '.' }, { texto: final || x, audio }]);
   return [comparecencia(t, x), final && h('section.hoja', h('p.texto', final)),
     h('section.hoja', h('h2', 'Clasificación'), h('ol.puestos', { id: 'puestos' })),
-    h('p.pie', h('button.principal', { onclick: hacer(salir) }, 'Volver a la portada'))];
+    h('p.pie', h('button.principal', { onclick: hacer(salir) }, P.fuente ? 'Volver al editor' : 'Volver a la portada'))];
 }
 function pintarPuestos() {
   const ol = $('puestos'); if (!ol) return;
@@ -290,7 +302,7 @@ async function pintar() {
   const enPremio = premio && P.yo && (e === 'juego' || P.yo.fin);
   const k = [P.codigo, e, enPremio ? 'premio' : '', e === 'juego' && P.yo ? P.yo.n : '', e === 'victoria' ? J.ganador(P.sala, jugadores()).id : ''].join('|');
   if (k !== pintado) {
-    pintado = k; const yo = ++turno; callar();
+    pintado = k; const yo = ++turno; configurarVoz(P.sala.voz); preparar([]); $('repetir').hidden = e === 'cerrada' || e === 'fuera';
     try {
       const v = e === 'fuera' ? h('section.hoja', h('h1', 'Te han retirado de la partida'), h('button', { onclick: hacer(async () => { olvidar(); await salir(); }) }, 'Volver a la portada'))
         : enPremio ? verPremio() : e === 'espera' ? await verEspera() : e === 'juego' ? await (P.yo ? verPrueba() : verModerador()) : await verFinal(e);
@@ -335,7 +347,10 @@ setInterval(() => {
 
 /* ---------- arranque ---------- */
 $('voz').addEventListener('click', () => { alternarVoz(); botonVoz(); });
+$('repetir').addEventListener('click', repetir);
 botonVoz();
 await sincronizarReloj();
+const borrador = new URLSearchParams(location.search).get('probar');
 const abierta = guardada(sessionStorage), invitado = norm(new URLSearchParams(location.search).get('sala') || '');
-if (abierta?.sala && (!invitado || invitado === abierta.codigo)) hacer(() => continuar(abierta).catch(e => { portada(); throw e; }))(); else portada();
+if (borrador !== null) hacer(() => probar(+borrador || 0).catch(e => { portada(); throw e; }))();
+else if (abierta?.sala && (!invitado || invitado === abierta.codigo)) hacer(() => continuar(abierta).catch(e => { portada(); throw e; }))(); else portada();
