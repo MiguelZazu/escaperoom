@@ -76,6 +76,7 @@ details details { padding: 10px 0; border-top: 1px solid var(--linea); }
 .entrada { max-width: 56ch; }
 .puertas { display: grid; gap: 12px; }
 .grande { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 18px 22px; border: 0; font-size: 1rem; text-align: left; }
+.tuya { display: flex; gap: 12px; align-items: stretch; } .tuya .grande { flex: 1; min-width: 0; }
 .grande b { font-size: 1.25rem; } .grande span { font-weight: 400; }
 
 /* sala de espera */

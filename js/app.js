@@ -109,15 +109,26 @@ async function probar(n) {
 }
 async function salir() {
   if (P.fuente) { callar(); location.href = 'editor.html'; return; }
-  const enEspera = !P.sala.inicio;
-  if (enEspera && P.yo) await P.canal.publicar('j/' + P.yo.id, null);
-  if (enEspera || J.estado(P.sala, jugadores(), ahora()) !== 'juego') olvidar();
+  const enEspera = !P.sala.inicio, seguir = !P.sala.cerrada && enEspera ? P.anfitrion : J.estado(P.sala, jugadores(), ahora()) === 'juego';
+  if (enEspera && P.yo && !seguir) await P.canal.publicar('j/' + P.yo.id, null);
+  if (!seguir) olvidar();
   try { delete sessionStorage[PARTIDA]; } catch { /* nada */ }
   await abandonar(); history.replaceState(null, '', location.pathname); portada();
 }
-function preguntar(texto, si, accion) {
-  const d = h('dialog', h('p', texto), h('div.fila', h('button', { onclick: () => d.close() }, 'Cancelar'),
-    h('button.rojo', { onclick: () => { d.close(); hacer(accion)(); } }, si)));
+/** Quien organiza elimina la partida para todos; los demás la abandonan y dejan de contar para las pistas. */
+async function eliminar() {
+  nota(P.anfitrion ? 'Eliminando la partida…' : 'Saliendo de la partida…', true);
+  const { anfitrion } = P, red = await hasta(() => P.canal.conectados(), 10000);
+  if (anfitrion) await P.canal.publicar('sala', { ...P.sala, cerrada: ahora() });
+  else if (P.yo) await P.canal.publicar('j/' + P.yo.id, null);
+  olvidar(); await abandonar(); history.replaceState(null, '', location.pathname); portada();
+  nota(!red ? 'Quitada de este dispositivo. No había conexión, así que los demás no se han enterado.' : anfitrion ? 'Partida eliminada para todos.' : 'Has abandonado la partida.', red);
+}
+async function eliminarGuardada(g) { await conectar({ ...g }); await eliminar(); }
+function preguntar(texto, si, accion, otra) {
+  const d = h('dialog', h('p', texto), h('div.fila', h('button', { onclick: () => quitar() }, 'Cancelar'), otra && h('button', { onclick: () => { quitar(); hacer(otra[1])(); } }, otra[0]),
+    h('button.rojo', { onclick: () => { quitar(); hacer(accion)(); } }, si)));
+  const quitar = () => { d.close(); d.remove(); };
   d.addEventListener('close', () => d.remove());
   document.body.append(d); d.showModal();
 }
@@ -152,7 +163,8 @@ function portada(que) {
     que ? h('section.hoja', que === 'crear' ? formCrear() : formUnirse(enlace), h('button.plano', { type: 'button', onclick: () => portada('') }, 'Volver'))
       : h('section.puertas',
         h('p.entrada', 'Un escape room contrarreloj para jugar en grupo, cada equipo desde su móvil u ordenador. El primero que resuelve todas las pruebas gana.'),
-        reciente && h('button.grande', { onclick: hacer(() => continuar(g)) }, h('b', 'Volver a tu partida'), h('span', 'Sala ' + g.codigo)),
+        reciente && h('div.tuya', h('button.grande', { onclick: hacer(() => continuar(g)) }, h('b', 'Volver a tu partida'), h('span', `${g.sala.titulo}, sala ${g.codigo}`)),
+          h('button.rojo', { onclick: () => preguntar(g.anfitrion ? '¿Eliminar la partida? Se acaba para todos y no se puede deshacer.' : '¿Abandonar la partida? No podrás volver a entrar.', g.anfitrion ? 'Eliminar partida' : 'Abandonar', () => eliminarGuardada(g)) }, g.anfitrion ? 'Eliminar partida' : 'Abandonar')),
         h('button.grande.principal', { onclick: () => portada('unirse') }, h('b', 'Unirse a una partida'), h('span', 'Tengo un código de sala')),
         h('button.grande', { onclick: () => portada('crear') }, h('b', 'Crear partida'), h('span', 'Invito yo a los demás'))),
     h('p.pie', h('a', { href: 'editor.html' }, 'Editor de escape rooms')));
@@ -201,7 +213,14 @@ async function empezar() {
   if (!J.activos(P.sala, jugadores()).length) throw new Error('Todavía no ha entrado nadie.');
   await cambiarSala({ inicio: ahora() });
 }
-const pieSalir = t => h('p.pie', h('button.plano', { onclick: () => P.fuente ? salir() : preguntar(P.sala.inicio && J.estado(P.sala, jugadores(), ahora()) === 'juego' ? '¿Salir de la partida? El reloj sigue corriendo, pero podrás volver desde la portada.' : '¿Salir de la sala?', 'Salir', salir) }, t));
+function pedirSalir() {
+  if (P.fuente) return salir();
+  const jugando = J.estado(P.sala, jugadores(), ahora()) === 'juego', luego = ['Salir y volver luego', salir];
+  if (P.anfitrion) return preguntar(`Si sales, puedes volver desde la portada${jugando ? ', pero el reloj sigue corriendo' : ''}. Si la eliminas, se acaba para todos.`, 'Eliminar partida', eliminar, luego);
+  if (jugando) return preguntar('Si sales, el reloj sigue corriendo y puedes volver desde la portada. Si abandonas, no podrás volver a entrar.', 'Abandonar', eliminar, luego);
+  preguntar('¿Salir de la sala?', 'Salir', salir);
+}
+const pieSalir = t => h('p.pie', h('button.plano', { onclick: pedirSalir }, P.anfitrion ? 'Salir o eliminar la partida' : t));
 
 /* ---------- juego ---------- */
 async function prepararPruebas() {
