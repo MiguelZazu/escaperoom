@@ -20,6 +20,8 @@ function svgSuelto(s) {
   if (!s.includes('xmlns=')) s = s.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
   return s.replace(/<svg([^>]*?) width="(\d+)"(?![^>]* height=)/, '<svg$1 width="$2" height="$2"');
 }
+/** Todos los textos que se pueden narrar: o[k] es el texto y o.audios[k], su audio. */
+export const narrables = f => [{ o: f, k: 'historia' }, { o: f, k: 'alerta' }, ...f.pruebas.flatMap(o => ['intro', 'enunciado', 'documento'].map(k => ({ o, k }))), { o: f, k: 'final' }];
 export const recursosDe = f => [...new Set([...Object.values(f.audios || {}), ...f.pruebas.flatMap(p => [p.imagen, ...Object.values(p.audios || {})])].filter(Boolean).map(r => r.id))];
 
 export async function sellarCaso(f, id, iter) {
@@ -31,7 +33,7 @@ export async function sellarCaso(f, id, iter) {
   }
   cadena.push(await sellar({ final: f.final, audioFinal: f.audios.final, ...previo }, clave, iter));
   const { titulo, historia, reglas, alerta, voz } = f;
-  return { id, titulo, historia, reglas, alerta, voz, audios: { historia: f.audios.historia, alerta: f.audios.alerta }, pruebas: f.pruebas.length, cadena };
+  return { id, titulo, historia, reglas, alerta, voz, ia: narrables(f).some(({ o, k }) => o.audios[k]?.ia), audios: { historia: f.audios.historia, alerta: f.audios.alerta }, pruebas: f.pruebas.length, cadena };
 }
 export const abrirPrueba = (caso, n, respuesta) => abrir(caso.cadena[n], n ? respuesta : INICIO);
 

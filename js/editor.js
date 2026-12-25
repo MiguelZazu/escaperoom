@@ -1,6 +1,7 @@
 import { abrir as abrirCaja } from './cripto.js';
 import { REPO } from './config.js';
-import { nuevaFuente, nuevaPrueba, actualizarFuente, validar, recursosDe } from './casos.js';
+import { nuevaFuente, nuevaPrueba, actualizarFuente, validar, recursosDe, narrables } from './casos.js';
+import { MODELOS, buscarVoces, comprobarFish, generarAudio, huella } from './fish.js';
 import { crearGitHub } from './github.js';
 import { listar, abrirFuente, comprobarContrasena, publicarCaso, eliminarCaso, Conflicto } from './biblioteca.js';
 import { local, crearRecurso, urlRecurso, limpiarRecursos, prepararImagen, prepararAudio } from './recursos.js';
@@ -54,6 +55,7 @@ function conGitHub(seguir) {
   pedirClave(seguir);
 }
 function pedirClave(seguir, motivo) {
+  nota('');
   dialogo([h('h2', 'Conectar con GitHub'), motivo && h('p', h('b', motivo)), h('p', 'Para publicar hace falta una clave que solo sirva para este repositorio. Se pide una vez y queda guardada en este navegador.'),
     h('ol', h('li', h('a', { href: enlaceClave, target: '_blank', rel: 'noopener' }, 'Abre esta página de GitHub'), ` con la cuenta ${REPO.dueno}.`),
       h('li', 'En «Repository access» elige «Only select repositories» y marca ', h('b', REPO.repo), '.'), h('li', 'Comprueba que en «Permissions» aparece «Contents» con «Read and write».'), h('li', 'Pulsa «Generate token», cópialo y pégalo aquí.')),
@@ -154,7 +156,7 @@ function pintar() {
 const escribir = (o, k, filas, mas = {}) => filas ? h('textarea', { rows: filas, value: o[k], oninput: e => { o[k] = e.target.value; tocado(); }, ...mas })
   : h('input', { value: o[k], oninput: e => { o[k] = e.target.value; tocado(); }, ...mas });
 /** Campo de texto con su audio: k es a la vez el nombre del texto y el del audio. */
-const narrado = (etiqueta, o, k, filas, ayuda) => h('div.bloque', campo(etiqueta, escribir(o, k, filas), ayuda), audio(o, k));
+const narrado = (etiqueta, o, k, filas, ayuda) => { const a = audio(o, k); return h('div.bloque', { oninput: () => a.revisar() }, campo(etiqueta, escribir(o, k, filas), ayuda), a); };
 
 function historia() {
   const f = E.fuente;
@@ -189,11 +191,67 @@ function ilustracion(p) {
   pinta(); return caja;
 }
 
+/* ---------- Fish Audio ---------- */
+const FISH = 'ea.editor.fish';
+/** Llama a seguir(clave). La pide la primera vez y cuando Fish la rechaza. */
+function conFish(seguir) {
+  const clave = localStorage[FISH];
+  if (clave) return seguir(clave).catch(e => { if (e.fish !== 401) throw e; delete localStorage[FISH]; pedirFish(seguir, e.message); });
+  pedirFish(seguir);
+}
+function pedirFish(seguir, motivo) {
+  nota('');
+  dialogo([h('h2', 'Conectar con Fish Audio'), motivo && h('p', h('b', motivo)), h('p', 'La clave se queda en este navegador y solo se envía a Fish Audio. No se publica con el escape room, y los jugadores no la necesitan.'),
+    h('ol', h('li', h('a', { href: 'https://fish.audio/app/api-keys/', target: '_blank', rel: 'noopener' }, 'Abre tus claves de Fish Audio'), ' y crea una.'), h('li', 'Cópiala y pégala aquí.')),
+    campo('Clave API', h('input', { name: 'clave', type: 'password', required: true, autocomplete: 'off' }))],
+  'Guardar y continuar', async d => { const c = d.get('clave').trim(); await comprobarFish(c); localStorage[FISH] = c; await seguir(c); }, { ancho: true });
+}
+const antiguo = (o, k) => !!o.audios[k]?.ia && o.audios[k].ia !== huella(E.fuente.voz.fish, o[k]);
+async function generar(clave, o, k) {
+  const { fish } = E.fuente.voz, texto = o[k], yo = E;
+  const ref = await crearRecurso(await generarAudio(clave, fish, texto));
+  o.audios[k] = { ...ref, ia: huella(fish, texto) };
+  if (E === yo) tocado(); else { yo.sucio = false; await guardarLocal(yo); }
+}
+/** Genera los audios que faltan y los que ya no coinciden con su texto. Respeta los grabados o subidos. */
+function pendientes() { return narrables(E.fuente).filter(({ o, k }) => o[k].trim() && (!o.audios[k] || antiguo(o, k))); }
+async function generarTodos(clave) {
+  const l = pendientes(); let n = 0;
+  try { for (const { o, k } of l) { nota(`Generando audio ${n + 1} de ${l.length}…`, true); await generar(clave, o, k); n++; } }
+  catch (e) { if (n) e.message += ` Se han guardado ${n} de ${l.length}.`; throw e; }
+  finally { if (E?.seccion === 'voz') pintar(); }
+  nota(n === 1 ? 'Audio generado.' : `${n} audios generados.`, true);
+}
+function elegirVoz() {
+  const lista = h('ul.voces'), muestra = new Audio(), buscar = h('input', { placeholder: 'Buscar por nombre', 'aria-label': 'Buscar voz' }), mias = h('input', { type: 'checkbox' }), mas = h('button', { type: 'button' }, 'Ver más');
+  const d = h('dialog.ancho', h('h2', 'Elegir voz'), h('form.fila', { onsubmit: e => { e.preventDefault(); cargarVoces(1); } }, buscar, h('button', 'Buscar')), h('label.marca-si', mias, 'Solo las voces de mi cuenta'), lista, h('div.fila', mas, h('button', { type: 'button', onclick: () => d.close() }, 'Cerrar')));
+  let pagina = 1, turno = 0;
+  async function cargarVoces(p) {
+    const yo = ++turno; pagina = p; mas.hidden = true; if (p === 1) lista.replaceChildren(h('li.vacio', 'Buscando…'));
+    try {
+      const { voces, hayMas } = await buscarVoces(localStorage[FISH], { texto: buscar.value.trim(), mias: mias.checked, pagina: p });
+      if (yo !== turno) return;
+      if (p === 1) lista.replaceChildren();
+      lista.append(...voces.map(v => h('li', h('span', v.nombre), v.muestra && h('button.chico', { type: 'button', onclick: () => { if (muestra.src === v.muestra && !muestra.paused) return muestra.pause(); muestra.src = v.muestra; muestra.play().catch(() => {}); } }, 'Escuchar'),
+        h('button.chico', { type: 'button', onclick: () => { E.fuente.voz.fish = { modelo: 's3-pro-free', ...E.fuente.voz.fish, id: v.id, nombre: v.nombre }; tocado(); d.close(); pintar(); } }, 'Elegir'))));
+      if (!lista.childElementCount) lista.append(h('li.vacio', mias.checked ? 'No tienes voces con ese nombre.' : 'No hay voces con ese nombre.'));
+      mas.hidden = !hayMas;
+    } catch (e) { if (yo === turno) lista.replaceChildren(h('li.vacio', e.message)); }
+  }
+  mias.onchange = () => cargarVoces(1); mas.onclick = () => cargarVoces(pagina + 1);
+  d.addEventListener('close', () => { muestra.pause(); d.remove(); }); document.body.append(d); d.showModal(); cargarVoces(1);
+}
+
 /* ---------- voz ---------- */
 let grabadora = null;
 function audio(o, k) {
   const caja = h('div.audio');
   const poner = async b => { o.audios[k] = await crearRecurso(await prepararAudio(b)); tocado(); pinta(); };
+  async function conVoz() {
+    if (!o[k].trim()) throw new Error('Escribe antes el texto.');
+    if (!E.fuente.voz.fish?.id) { E.seccion = 'voz'; pintar(); return nota('Elige primero la voz de Fish Audio.'); }
+    await conFish(async clave => { nota('Generando audio…', true); await generar(clave, o, k); nota('Audio generado.', true); pinta(); });
+  }
   async function grabar() {
     if (grabadora) return grabadora.stop();
     if (!navigator.mediaDevices || !window.MediaRecorder) throw new Error('Este navegador no permite grabar. Sube un audio.');
@@ -204,29 +262,44 @@ function audio(o, k) {
     g.onstop = () => { clearTimeout(tope); grabadora = null; mic.getTracks().forEach(t => t.stop()); poner(new Blob(trozos, { type: g.mimeType })).catch(e => { pinta(); nota(e.message); }); };
     g.start(); pinta(true);
   }
+  const aviso = h('small.antiguo', 'El texto o la voz han cambiado. Vuelve a generar el audio.');
   function pinta(grabando) {
-    const ref = o.audios[k], partes = ref && !grabando ? [(() => { const a = h('audio', { controls: true }); urlRecurso(ref).then(u => a.src = u).catch(e => nota(e.message)); return a; })(),
-      h('button.rojo', { type: 'button', onclick: () => { delete o.audios[k]; tocado(); pinta(); } }, 'Quitar audio')] : [!grabando && h('button', { type: 'button', onclick: () => leer([{ texto: o[k] }], true) }, 'Escuchar')];
-    caja.replaceChildren(...[partes, h(grabando ? 'button.grabando' : 'button', { type: 'button', onclick: hacer(grabar) }, grabando ? 'Parar y guardar' : ref ? 'Volver a grabar' : 'Grabar voz'), !grabando && elegirArchivo('Subir audio', 'audio/*', poner)].flat(9).filter(Boolean));
+    if (grabando) return caja.replaceChildren(h('button.grabando', { type: 'button', onclick: hacer(grabar) }, 'Parar y guardar'));
+    const ref = o.audios[k], suena = ref && h('audio', { controls: true });
+    if (ref) urlRecurso(ref).then(u => suena.src = u).catch(e => nota(e.message));
+    const otras = h('details.otras', h('summary', 'Usar otro audio'), h('div.fila', h('button', { type: 'button', onclick: hacer(grabar) }, 'Grabar mi voz'), elegirArchivo('Subir audio', 'audio/*', poner)));
+    caja.replaceChildren(...[suena, h('button', { type: 'button', onclick: hacer(conVoz) }, ref?.ia ? 'Volver a generar' : 'Generar audio'),
+      ref && h('button.rojo', { type: 'button', onclick: () => { delete o.audios[k]; tocado(); pinta(); } }, 'Quitar audio'), otras, aviso].filter(Boolean));
+    caja.revisar();
   }
+  caja.revisar = () => { aviso.hidden = !antiguo(o, k); };
   pinta(); return caja;
 }
 function voz() {
-  const v = E.fuente.voz, muestra = E.fuente.alerta || E.fuente.historia || 'Así sonará el narrador de este escape room.', l = vocesEspanolas();
+  const v = E.fuente.voz, f = v.fish, muestra = E.fuente.alerta || E.fuente.historia || 'Así sonará el narrador de este escape room.', l = vocesEspanolas(), faltan = pendientes().length;
   const nombres = [...new Set([...(v.nombre ? [v.nombre] : []), ...l.map(x => x.name)])];
   const barraDe = (t, k, min, max) => campo(t, h('input', { type: 'range', min, max, step: .02, value: v[k], oninput: e => { v[k] = +e.target.value; tocado(); } }));
-  return h('div', h('p', 'Este narrador lee los textos que no tengan audio propio. Cada dispositivo tiene sus voces: si a un jugador le falta la elegida, oirá otra en español. Para que suene igual en todos, graba o sube un audio junto a cada texto.'),
-    campo('Narrador', h('select', { onchange: e => { v.nombre = e.target.value; tocado(); } }, h('option', { value: '' }, 'Automático'), nombres.map(n => h('option', { value: n, selected: n === v.nombre }, l.some(x => x.name === n) ? n : n + ' (no está en este dispositivo)')))),
-    barraDe('Velocidad', 'velocidad', .6, 1.4), barraDe('Tono', 'tono', .4, 1.6),
-    h('div.fila', h('button', { onclick: () => leer([{ texto: muestra.slice(0, 220) }], true) }, 'Escuchar una muestra'), h('button', { onclick: callar }, 'Parar')));
+  return h('div', h('h2', 'Voz de Fish Audio'), h('p', 'Genera un audio para cada texto y se guarda en el escape room. Suena igual en todos los dispositivos.'),
+    h('div.fila.elegida', h('b', f?.nombre || 'Ninguna voz elegida'), h('button', { onclick: hacer(() => conFish(async () => elegirVoz())) }, f?.id ? 'Cambiar voz' : 'Elegir voz')),
+    f?.id && campo('Calidad', h('select', { onchange: e => { f.modelo = e.target.value; tocado(); pintar(); } }, Object.entries(MODELOS).map(([m, t]) => h('option', { value: m, selected: m === f.modelo }, t)))),
+    f?.id && h('div.fila', h('button.principal', { disabled: !faltan, onclick: hacer(() => conFish(generarTodos)) }, faltan ? `Generar ${faltan === 1 ? 'el audio que falta' : `los ${faltan} audios que faltan`}` : 'Todos los audios están al día')),
+    f?.id && h('small', 'No cambia los audios que hayas grabado o subido tú.'),
+    localStorage[FISH] && h('p', h('button.plano', { onclick: () => { delete localStorage[FISH]; pintar(); nota('Clave de Fish Audio olvidada en este navegador.', true); } }, 'Olvidar la clave de Fish Audio')),
+    h('details.reserva', h('summary', 'Voz de reserva'), h('p', 'Lee los textos que se queden sin audio, con la voz de cada dispositivo.'),
+      campo('Narrador', h('select', { onchange: e => { v.nombre = e.target.value; tocado(); } }, h('option', { value: '' }, 'Automático'), nombres.map(n => h('option', { value: n, selected: n === v.nombre }, l.some(x => x.name === n) ? n : n + ' (no está en este dispositivo)')))),
+      barraDe('Velocidad', 'velocidad', .6, 1.4), barraDe('Tono', 'tono', .4, 1.6),
+      h('div.fila', h('button', { onclick: () => leer([{ texto: muestra.slice(0, 220) }], true) }, 'Escuchar una muestra'), h('button', { onclick: callar }, 'Parar'))));
 }
-window.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (E?.seccion === 'voz') pintar(); });
+window.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (E?.seccion === 'voz' && !document.querySelector('dialog')) pintar(); });
 
 /* ---------- publicar ---------- */
 async function publicar() {
   if (grabadora) throw new Error('Termina la grabación antes de publicar.');
   const falta = validar(E.fuente); if (falta) return irA(falta);
-  await guardarYa(); await conGitHub(gh => enviar(gh, false));
+  await guardarYa();
+  const viejos = narrables(E.fuente).filter(({ o, k }) => antiguo(o, k)).length, seguir = async () => conGitHub(gh => enviar(gh, false));
+  if (viejos) return dialogo([h('h2', 'Hay audios antiguos'), h('p', `${viejos === 1 ? 'Un audio no coincide' : viejos + ' audios no coinciden'} con el texto o la voz actuales. Puedes regenerarlos en la sección Voz.`)], 'Publicar igualmente', seguir);
+  await seguir();
 }
 async function enviar(gh, forzar) {
   const yo = E, fuente = structuredClone(yo.fuente);

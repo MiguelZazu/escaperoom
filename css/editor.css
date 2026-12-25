@@ -37,6 +37,12 @@
 .audio { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .audio button, .chico { min-height: 38px; padding: 5px 13px; font-size: .92rem; }
 .audio audio { height: 38px; max-width: 100%; }
+.audio details.otras > summary { font-weight: 400; min-height: 0; padding: 6px 4px; } .audio .otras[open] { width: 100%; }
+.antiguo { width: 100%; color: #8a4b00; font-weight: 600; }
+.elegida { margin-bottom: 18px; } .elegida b { font-size: 1.1rem; }
+.reserva { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--linea); }
+.voces { list-style: none; margin: 0 0 14px; padding: 0; max-height: 46vh; overflow-y: auto; }
+.voces li { display: flex; gap: 8px; align-items: center; padding: 8px 4px; border-top: 1px solid var(--linea); } .voces li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .grabando { background: var(--rojo) !important; border-color: var(--rojo) !important; color: #fff !important; }
 .panel .figura { margin: 0 0 10px; max-height: 300px; width: auto; max-width: 100%; border: 1px solid var(--linea); }
 input[type=range] { padding: 0 !important; border: 0 !important; accent-color: var(--rojo); }

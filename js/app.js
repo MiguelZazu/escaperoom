@@ -66,7 +66,7 @@ async function crear(d) {
   const yo = d.moderar ? null : J.nuevoJugador(d.nombre, d.avatar);
   await conectar({
     codigo: J.nuevoCodigo(), anfitrion: true, yo, caso,
-    sala: { inicio: 0, minutos: d.minutos, pen: d.pen, caso: d.caso, voz: caso.voz, audios: caso.audios, titulo: caso.titulo, pruebas: caso.pruebas, historia: caso.historia, alerta: caso.alerta, reglas: caso.reglas, extra: {}, fuera: [], aviso: '', cerrada: 0 }
+    sala: { inicio: 0, minutos: d.minutos, pen: d.pen, caso: d.caso, ia: caso.ia, voz: caso.voz, audios: caso.audios, titulo: caso.titulo, pruebas: caso.pruebas, historia: caso.historia, alerta: caso.alerta, reglas: caso.reglas, extra: {}, fuera: [], aviso: '', cerrada: 0 }
   });
   P.lista = true;
   await cambiarSala({});
@@ -194,7 +194,7 @@ async function verEspera() {
   h('section.hoja', h('h2', 'En la sala'), h('ul.gente', { id: 'gente' }),
     P.anfitrion ? h('button.principal', { id: 'empezar', onclick: hacer(empezar) }, 'Empezar partida') : h('p.espera', 'Quien ha creado la sala dará comienzo a la partida.')),
   h('section.hoja', h('h2', P.sala.titulo), h('p.texto', P.sala.historia), h('h3', 'Cómo se juega'), h('p.texto', P.sala.reglas),
-    h('p.texto', `Tenéis ${plural(P.sala.minutos, 'minuto', 'minutos')}. Cada pista resta ${plural(P.sala.pen, 'minuto', 'minutos')} a todos.`)),
+    h('p.texto', `Tenéis ${plural(P.sala.minutos, 'minuto', 'minutos')}. Cada pista resta ${plural(P.sala.pen, 'minuto', 'minutos')} a todos.`), P.sala.ia && h('small', 'Este escape room usa voces generadas con inteligencia artificial.')),
   P.anfitrion && organizar(), pieSalir('Salir de la sala')];
 }
 async function empezar() {
@@ -213,7 +213,7 @@ async function verPrueba() {
   await prepararPruebas();
   const n = P.yo.n, p = P.pruebas[n], entrada = h('input', { id: 'respuesta', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', required: true });
   const claveNotas = 'ea.notas.' + P.codigo;
-  leer([!n && { texto: P.sala.alerta, audio: P.sala.audios?.alerta }, { texto: p.intro, audio: p.audios?.intro }, { texto: p.titulo + '.' }, { texto: p.enunciado, audio: p.audios?.enunciado }].filter(Boolean));
+  leer([!n && { texto: P.sala.alerta, audio: P.sala.audios?.alerta }, { texto: p.intro, audio: p.audios?.intro }, !p.audios?.intro && !p.audios?.enunciado && { texto: p.titulo + '.' }, { texto: p.enunciado, audio: p.audios?.enunciado }].filter(Boolean));
   return [h('div.mesa', h('article.hoja.prueba',
     h('p.rotulo', `Prueba ${n + 1} de ${P.caso.pruebas}`), h('h1', p.titulo),
     !n && P.sala.alerta && h('details.declaracion', { open: true }, h('summary', 'Comunicado inicial'), h('p.texto', P.sala.alerta)),
@@ -250,7 +250,8 @@ async function pedir() {
   await cambiarYo(r.yo); latido();
 }
 function verPremio() {
-  leer([{ texto: 'Resuelto.' }, { texto: premio, audio: P.pruebas[P.yo.n]?.audioDocumento }]);
+  const audio = P.pruebas[P.yo.n]?.audioDocumento;
+  leer([!audio && { texto: 'Resuelto.' }, { texto: premio, audio }].filter(Boolean));
   return h('section.hoja.premio', h('p.sello', 'Resuelto'), h('h1', 'Habéis conseguido este documento'), h('p.documento.texto', premio),
     P.yo.fin ? null : h('p', 'Lo tendréis siempre a mano en el archivo.'),
     h('button.principal', { onclick: () => { premio = ''; guardar(); pintar(); } }, 'Continuar'));
@@ -282,7 +283,7 @@ async function verFinal(e) {
   if (P.yo?.fin) { await prepararPruebas(); ({ final, audioFinal: audio } = P.pruebas[P.yo.n]); }
   const [t, x] = e === 'victoria' ? [mio ? 'Lo habéis conseguido' : `${g.nombre} ha ganado`, `Navidad a salvo con ${J.reloj(J.limite(P.sala, jugadores()) - g.fin)} en el reloj.`]
     : e === 'derrota' ? ['Decreto firmado', 'Se acabó el tiempo. La Navidad queda cancelada.'] : ['Partida cerrada', 'Quien organiza ha dado la partida por terminada.'];
-  leer([{ texto: t + '.' }, { texto: final || x, audio }]);
+  leer([!audio && { texto: t + '.' }, { texto: final || x, audio }].filter(Boolean));
   return [comparecencia(t, x), final && h('section.hoja', h('p.texto', final)),
     h('section.hoja', h('h2', 'Clasificación'), h('ol.puestos', { id: 'puestos' })),
     h('p.pie', h('button.principal', { onclick: hacer(salir) }, P.fuente ? 'Volver al editor' : 'Volver a la portada'))];
