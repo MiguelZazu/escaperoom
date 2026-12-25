@@ -5,11 +5,12 @@ const DIA = 86400;
 
 let desfase = 0;
 export const ahora = () => Date.now() + desfase;
-/** Corrige relojes mal puestos con la hora del servidor web, para que la cuenta atrás sea igual en todos. */
+/** Corrige relojes mal puestos con la hora del servidor web, para que la cuenta atrás sea igual en todos.
+ * GitHub Pages manda la hora actual aunque sirva una copia guardada: no hay que sumar la cabecera Age. */
 export async function sincronizarReloj() {
   try {
     const t0 = Date.now(), r = await fetch('casos/indice.json?h=' + t0, { method: 'HEAD', cache: 'no-store' });
-    const d = Date.parse(r.headers.get('date')) + 500 + (+r.headers.get('age') || 0) * 1000 - (t0 + Date.now()) / 2;
+    const d = Date.parse(r.headers.get('date')) + 500 - (t0 + Date.now()) / 2;
     if (Math.abs(d) > 5000) desfase = Math.round(d);
   } catch { /* se usa el reloj del dispositivo */ }
 }
